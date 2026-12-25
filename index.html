@@ -24,6 +24,8 @@
   #combo { margin-top: 6px; font-size: 15px; font-weight: 700; color: #ffd479; min-height: 20px; }
   .right { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
   #lives { font-size: 20px; letter-spacing: 2px; }
+  #misses { font-size: 14px; font-weight: 700; color: #ffb3a0; }
+  #misses:empty { display: none; }
   #wind { font-size: 14px; font-weight: 700; color: #bfe0ee; min-height: 18px; }
   .tools { display: flex; gap: 8px; }
   .tools button {
@@ -74,6 +76,7 @@
       <button id="btnSound" aria-label="소리 켜고 끄기">🔊</button>
     </div>
     <div id="lives"></div>
+    <div id="misses"></div>
     <div id="wind"></div>
   </div>
 </div>
@@ -85,6 +88,7 @@
     <ul>
       <li>🎁 화살표가 있는 굴뚝에 선물을 넣으면 점수를 얻습니다.</li>
       <li>🔥 불이 켜진 굴뚝에 넣으면 50점과 하트 하나를 잃습니다.</li>
+      <li>🎯 빗나가면 50점을 잃고, 3번 연속이면 하트도 잃습니다.</li>
       <li>❤️ 배달할 굴뚝을 그냥 지나쳐도 하트를 잃습니다.</li>
     </ul>
     <button class="main" id="btnStart">배달 시작</button>
@@ -119,7 +123,9 @@ const CONFIG = {
   rampSeconds: 30,     // 속도가 오르는 데 걸리는 시간 (클수록 천천히)
   windFrom: 8,         // 몇 번 배달한 뒤부터 바람이 부는지
   hintUntil: 4,        // 몇 번 배달할 때까지 타이밍을 알려 주는지
-  cooldown: 0.18       // 선물을 다시 던지기까지의 시간(초)
+  missPenalty: 50,     // 빗나갈 때마다 잃는 점수
+  missLimit: 3,        // 몇 번 연속으로 빗나가면 하트를 잃는지
+  cooldown: 0.3        // 선물을 다시 던지기까지의 시간(초)
 };
 
 const $ = id => document.getElementById(id);
@@ -149,7 +155,7 @@ let state = "start";   // start | play | pause | over
 let time = 0, playTime = 0, scroll = 0, speed = 0;
 let score = 0, combo = 0, bestCombo = 0, delivered = 0, lives = CONFIG.lives;
 let wind = 0, windTarget = 0, windTimer = 0;
-let cool = 0, shake = 0, fires = 0, spawned = 0, overAt = 0;
+let misses = 0, cool = 0, shake = 0, fires = 0, spawned = 0, overAt = 0;
 let houses = [], gifts = [], bits = [], texts = [];
 let best = 0;
 try { best = Number(localStorage.getItem("santa-best")) || 0; } catch (e) {}
@@ -161,7 +167,7 @@ const flakes = Array.from({ length: 90 }, () => ({
 function reset() {
   playTime = score = combo = bestCombo = delivered = 0;
   lives = CONFIG.lives;
-  wind = windTarget = windTimer = cool = shake = fires = spawned = 0;
+  misses = wind = windTarget = windTimer = cool = shake = fires = spawned = 0;
   houses = []; gifts = []; bits = []; texts = [];
   speed = topSpeed() * 0.62;
 }
@@ -229,6 +235,20 @@ function loseLife() {
   if (lives <= 0) gameOver();
 }
 
+// 아무 때나 연타하는 것을 막는 벌칙
+function missed(x, y, text) {
+  combo = 0; misses++;
+  score = Math.max(0, score - CONFIG.missPenalty);
+  if (misses >= CONFIG.missLimit) {
+    misses = 0;
+    say(x, y - 24, CONFIG.missLimit + "번 연속 실수! 하트 -1", "#ff9d9d");
+    loseLife();
+  } else {
+    say(x, y - 24, text + " -" + CONFIG.missPenalty, "#ffc9a8");
+    sound("miss");
+  }
+}
+
 function deliver(h, g) {
   const y = chimneyTop(h);
   if (h.fire) {
@@ -237,9 +257,9 @@ function deliver(h, g) {
     say(h.cx, y - 40, "앗, 뜨거워! -50", "#ff9d6b");
     loseLife();
   } else if (h.done) {
-    say(h.cx, y - 40, "이미 배달했어요", "#d5e4ee");
+    missed(h.cx, y - 16, "이미 배달했어요");
   } else {
-    h.done = true; delivered++; combo++;
+    h.done = true; delivered++; combo++; misses = 0;
     bestCombo = Math.max(bestCombo, combo);
     const perfect = Math.abs(g.x - h.cx) < 9;
     const pts = (perfect ? 150 : 100) * multiplier();
@@ -308,10 +328,8 @@ function update(dt) {
     }
     if (g.y > H - 44) { g.dead = true; g.miss = true; }
     if (g.miss) {
-      combo = 0;
       burst(g.x, g.y, [g.color, "#fff"], 8);
-      say(g.x, g.y - 24, "빗나갔어요", "#d5e4ee");
-      sound("miss");
+      missed(g.x, g.y, "빗나갔어요");
     }
     if (state !== "play") return;
   }
@@ -507,6 +525,7 @@ function updateHud() {
   setText("score", score.toLocaleString());
   setText("combo", combo > 1 ? combo + "연속" + (multiplier() > 1 ? "  점수 ×" + multiplier() : "") : "");
   setText("lives", "❤️".repeat(Math.max(0, lives)) + "🖤".repeat(CONFIG.lives - Math.max(0, lives)));
+  setText("misses", misses ? "실수 " + "●".repeat(misses) + "○".repeat(CONFIG.missLimit - misses) : "");
   const a = Math.abs(wind);
   setText("wind", a < 45 ? "" : "바람 " + (wind > 0 ? "→" : "←").repeat(a > 270 ? 2 : 1));
 }
