@@ -113,13 +113,13 @@
 /* ───────── 난이도 설정: 숫자를 바꿔 게임을 조절해 보세요 ───────── */
 const CONFIG = {
   lives: 3,            // 시작 하트 수
-  gravity: 900,        // 선물이 떨어지는 가속도
+  gravity: 1900,       // 선물이 떨어지는 가속도
   chimneyWidth: 58,    // 굴뚝 너비 (클수록 쉬움)
-  maxSpeed: 520,       // 최고 속도
-  rampSeconds: 55,     // 속도가 오르는 데 걸리는 시간 (클수록 천천히)
+  maxSpeed: 780,       // 최고 속도
+  rampSeconds: 30,     // 속도가 오르는 데 걸리는 시간 (클수록 천천히)
   windFrom: 8,         // 몇 번 배달한 뒤부터 바람이 부는지
   hintUntil: 4,        // 몇 번 배달할 때까지 타이밍을 알려 주는지
-  cooldown: 0.28       // 선물을 다시 던지기까지의 시간(초)
+  cooldown: 0.18       // 선물을 다시 던지기까지의 시간(초)
 };
 
 const $ = id => document.getElementById(id);
@@ -142,7 +142,7 @@ resize();
 
 const sleighX = () => clamp(W * 0.2, 96, 200);
 const sleighY = () => H - 455 + Math.sin(time * 2.2) * 7;
-const topSpeed = () => Math.min(CONFIG.maxSpeed, (W - sleighX()) / 1.2);
+const topSpeed = () => Math.min(CONFIG.maxSpeed, (W - sleighX()) / 0.85);
 
 /* ───────── 게임 상태 ───────── */
 let state = "start";   // start | play | pause | over
@@ -163,16 +163,16 @@ function reset() {
   lives = CONFIG.lives;
   wind = windTarget = windTimer = cool = shake = fires = spawned = 0;
   houses = []; gifts = []; bits = []; texts = [];
-  speed = topSpeed() * 0.52;
+  speed = topSpeed() * 0.62;
 }
 
 /* ───────── 집 만들기 ───────── */
 const WALLS = ["#7d4a4a", "#4c6476", "#6d6050", "#56705f", "#76566c"];
 function spawnHouse() {
   const last = houses[houses.length - 1];
-  const hard = 1 - Math.exp(-playTime / 60);
+  const hard = 1 - Math.exp(-playTime / 35);
   const w = rand(130, 165);
-  const gap = Math.max(195, speed * rand(1.3 - hard * 0.35, 2 - hard * 0.6));
+  const gap = Math.max(195, speed * rand(0.95 - hard * 0.25, 1.4 - hard * 0.4));
   const cx = last ? last.cx + gap : W + 120;
   const side = Math.random() < 0.5 ? -1 : 1;
   const fire = spawned > 3 && fires < 2 && Math.random() < 0.18 + hard * 0.2;
@@ -195,7 +195,7 @@ function roofY(h, x) {
 }
 
 /* ───────── 선물 떨어뜨리기 ───────── */
-const GIFT_VY = 40;
+const GIFT_VY = 120;
 const giftStart = () => ({ x: sleighX() - 14, y: sleighY() + 26 });
 const giftAccel = () => -speed * 0.5 + wind;
 
@@ -261,7 +261,7 @@ function update(dt) {
 
   for (const f of flakes) {
     f.y += f.s * dt / H;
-    f.x += (wind * 0.5 - speed * 0.12 - 8) * dt * (f.r / 2) / W;
+    f.x += (wind * 0.22 - speed * 0.12 - 8) * dt * (f.r / 2) / W;
     if (f.y > 1) { f.y = 0; f.x = Math.random(); }
     f.x = (f.x + 1) % 1;
   }
@@ -277,14 +277,14 @@ function update(dt) {
   playTime += dt;
   cool = Math.max(0, cool - dt);
   const max = topSpeed();
-  speed = max * (1 - 0.48 * Math.exp(-playTime / CONFIG.rampSeconds));
+  speed = max * (1 - 0.38 * Math.exp(-playTime / CONFIG.rampSeconds));
 
   if (delivered >= CONFIG.windFrom) {
     windTimer -= dt;
     if (windTimer <= 0) {
       windTimer = rand(5, 8);
       windTarget = Math.random() < 0.25 ? 0
-        : rand(70, 170) * (Math.random() < 0.5 ? -1 : 1) * clamp(W / 900, 0.55, 1);
+        : rand(170, 400) * (Math.random() < 0.5 ? -1 : 1) * clamp(W / 900, 0.55, 1);
     }
     wind += (windTarget - wind) * Math.min(1, dt * 2);
   }
@@ -410,7 +410,7 @@ function drawHouse(h) {
     ctx.fillStyle = "#7fe0a4"; ctx.font = "800 30px sans-serif"; ctx.textAlign = "center";
     ctx.fillText("✓", h.cx, top - 12);
   } else {
-    const now = state === "play" && delivered < CONFIG.hintUntil && Math.abs(aimError(h)) < 20;
+    const now = state === "play" && delivered < CONFIG.hintUntil && Math.abs(aimError(h)) < Math.max(20, speed * 0.07);
     const y = top - 18 + Math.sin(time * 6) * 4;
     ctx.fillStyle = now ? "#8dffb5" : "#ffd479";
     ctx.beginPath(); ctx.moveTo(h.cx, y); ctx.lineTo(h.cx - 13, y - 17); ctx.lineTo(h.cx + 13, y - 17); ctx.fill();
@@ -508,7 +508,7 @@ function updateHud() {
   setText("combo", combo > 1 ? combo + "연속" + (multiplier() > 1 ? "  점수 ×" + multiplier() : "") : "");
   setText("lives", "❤️".repeat(Math.max(0, lives)) + "🖤".repeat(CONFIG.lives - Math.max(0, lives)));
   const a = Math.abs(wind);
-  setText("wind", a < 20 ? "" : "바람 " + (wind > 0 ? "→" : "←").repeat(a > 110 ? 2 : 1));
+  setText("wind", a < 45 ? "" : "바람 " + (wind > 0 ? "→" : "←").repeat(a > 270 ? 2 : 1));
 }
 
 /* ───────── 소리 (파일 없이 코드로 생성) ───────── */
