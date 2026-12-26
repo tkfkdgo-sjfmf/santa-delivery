@@ -53,6 +53,13 @@
   button:focus-visible { outline: 3px solid #e8a62f; outline-offset: 2px; }
   .big { font-size: 52px !important; font-weight: 800; line-height: 1.1 !important; font-variant-numeric: tabular-nums; }
   .panel { touch-action: pan-y; }
+  .who-box { margin-top: 16px; padding: 12px 14px 14px; border-radius: 12px; background: #efe5cd; }
+  .who-box p { margin: 0; font-size: 15px; }
+  .who-box .sub { background: #f8f2e4; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-weight: 400; min-height: 32px; cursor: pointer; }
+  .check input { width: 20px; height: 20px; margin: 0; accent-color: #b3262e; }
+  #authForm [hidden] { display: none; }
+  .main:disabled { opacity: .6; cursor: wait; }
   label { display: block; margin-top: 18px; text-align: left; font-weight: 700; font-size: 15px; }
   input {
     width: 100%; height: 48px; margin-top: 6px; padding: 0 14px; border: 2px solid #cdbf9f; border-radius: 10px;
@@ -118,10 +125,14 @@
   <form class="card" id="startForm" autocomplete="off">
     <h1>산타의 굴뚝 배달</h1>
     <p>화면을 누르거나 스페이스바를 눌러 선물을 떨어뜨리세요.</p>
-    <label for="nick">닉네임</label>
-    <input id="nick" type="text" maxlength="10" placeholder="예: 루돌프" enterkeyhint="go" aria-describedby="nickError nickHelp">
-    <small id="nickError" class="error" role="alert"></small>
-    <small id="nickHelp">랭킹에 모두에게 보이니 실명 대신 별명을 쓰세요.</small>
+    <div class="who-box">
+      <p id="whoText"></p>
+      <div class="row">
+        <button class="sub" type="button" id="btnLogin">로그인</button>
+        <button class="sub" type="button" id="btnSignup">회원가입</button>
+        <button class="sub" type="button" id="btnAccount" hidden>내 계정</button>
+      </div>
+    </div>
     <div class="seg" id="modes" role="group" aria-label="난이도">
       <button type="button" data-v="normal">보통</button>
       <button type="button" data-v="hard">🔥 하드</button>
@@ -158,9 +169,36 @@
     <button class="main" id="btnAgain">다시 하기</button>
     <div class="row">
       <button class="sub" id="btnRank2">🏆 랭킹</button>
-      <button class="sub" id="btnHome">모드·닉네임</button>
+      <button class="sub" id="btnHome">처음 화면</button>
     </div>
   </div>
+</div>
+
+<div class="panel" id="auth" hidden>
+  <form class="card" id="authForm">
+    <h1 id="authTitle">로그인</h1>
+    <div id="nameField">
+      <label for="nick">닉네임</label>
+      <input id="nick" name="username" type="text" maxlength="10" placeholder="예: 루돌프" autocomplete="username" autocapitalize="none" spellcheck="false">
+      <small id="nameHelp">랭킹에서 모두에게 보이니 실명 대신 별명을 쓰세요.</small>
+    </div>
+    <div id="pwField">
+      <label for="pw" id="pwLabel">비밀번호</label>
+      <input id="pw" name="password" type="password" maxlength="64" autocomplete="current-password">
+    </div>
+    <div id="newField">
+      <label for="pwNew" id="pwNewLabel">비밀번호</label>
+      <input id="pwNew" type="password" maxlength="64" autocomplete="new-password">
+      <label for="pwAgain">비밀번호 한 번 더</label>
+      <input id="pwAgain" type="password" maxlength="64" autocomplete="new-password">
+      <small>8글자 이상, 다른 사이트에서 쓰지 않는 비밀번호로 정하세요. 이메일을 받지 않아 비밀번호 찾기가 없으니 꼭 기억해 두세요.</small>
+    </div>
+    <label class="check"><input type="checkbox" id="pwShow"> 비밀번호 보기</label>
+    <small id="authError" class="error" role="alert"></small>
+    <button class="main" type="submit" id="btnAuth">로그인</button>
+    <button class="sub" type="button" id="btnSwitch"></button>
+    <button class="sub" type="button" id="btnBack">뒤로</button>
+  </form>
 </div>
 
 <div class="panel" id="rank" hidden>
@@ -250,13 +288,7 @@ let houses = [], gifts = [], bits = [], texts = [];
 function load(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
 function save(key, v) { try { localStorage.setItem(key, v); } catch (e) {} }
 const best = { normal: Number(load("santa-best")) || 0, hard: Number(load("santa-best-hard")) || 0 };
-let nick = load("santa-nick") || "";
-let playerId = load("santa-player");
-if (!playerId) {
-  playerId = "10000000-1000-4000-8000-100000000000".replace(/[018]/g, c =>
-    (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16));
-  save("santa-player", playerId);
-}
+let token = load("santa-token"), user = token ? load("santa-user") : null;
 
 const flakes = Array.from({ length: 90 }, () => ({
   x: Math.random(), y: Math.random(), r: rand(1, 3), s: rand(35, 90)
@@ -664,7 +696,7 @@ function sound(name) {
 let panel = "start";
 function show(id) {
   panel = id;
-  for (const p of ["start", "pause", "over", "rank"]) $(p).hidden = p !== id;
+  for (const p of ["start", "pause", "over", "rank", "auth"]) $(p).hidden = p !== id;
   $("btnPause").style.visibility = state === "play" ? "visible" : "hidden";
 }
 function begin() {
@@ -689,31 +721,132 @@ function gameOver() {
 let runId = Promise.resolve(null), lastResult = null;
 async function api(path, body) {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 8000);
+  const headers = token ? { Authorization: "Bearer " + token } : {};
+  if (body) headers["Content-Type"] = "application/json";
   try {
-    const res = await fetch(RANK_API + path, body
-      ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: ctl.signal }
-      : { signal: ctl.signal });
-    if (!res.ok) throw new Error(String(res.status));
-    return await res.json();
+    const res = await fetch(RANK_API + path, { method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body), signal: ctl.signal });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(data.error || "error"), { status: res.status });
+    return data;
   } finally { clearTimeout(timer); }
 }
 async function submitScore(result) {
   lastResult = result;
-  const status = $("rankStatus");
-  const put = text => { if (lastResult === result) status.textContent = text; };
-  $("btnRetry").hidden = true;
-  if (result.score <= 0) return put("점수를 얻으면 랭킹에 올라갑니다.");
+  const put = (text, button) => {
+    if (lastResult !== result) return;
+    $("rankStatus").textContent = text;
+    $("btnRetry").hidden = !button;
+    if (button) $("btnRetry").textContent = button;
+  };
+  if (result.score <= 0) return put("점수를 얻으면 랭킹에 올릴 수 있습니다.");
+  if (!user) return put("로그인하면 이 점수를 랭킹에 올릴 수 있습니다.", "로그인하고 랭킹에 올리기");
   put("랭킹에 올리는 중입니다…");
   const run = await result.run;
   if (!run) return put("인터넷이나 서버에 연결되지 않아 이번 점수는 랭킹에 올리지 못했습니다.");
   try {
-    const { ranks } = await api("/score", { pid: playerId, name: nick, run, mode: result.mode, score: result.score, delivered: result.delivered });
+    const { ranks } = await api("/score", { run, mode: result.mode, score: result.score, delivered: result.delivered });
+    result.sent = true;
     put(`내 순위: 오늘 ${ranks.day.rank}위, 이번 주 ${ranks.week.rank}위, 전체 ${ranks.all.rank}위`);
   } catch (e) {
-    put("랭킹에 올리지 못했습니다.");
+    if (e.status === 401) { setUser(null); return put("로그인이 만료됐습니다. 다시 로그인해 주세요.", "로그인하고 랭킹에 올리기"); }
     // 서버가 점수를 거절한 경우(400)는 다시 보내도 같으므로 버튼을 숨깁니다.
-    if (lastResult === result) $("btnRetry").hidden = e.message === "400";
+    put("랭킹에 올리지 못했습니다.", e.status === 400 ? "" : "랭킹에 다시 올리기");
   }
+}
+
+/* ───────── 회원가입과 로그인 ───────── */
+let authMode = "login", authFrom = "start", authBusy = false;
+function setUser(name, newToken) {
+  user = name; token = name ? newToken || token : null;
+  for (const [k, v] of [["santa-user", user], ["santa-token", token]]) {
+    if (v) save(k, v); else try { localStorage.removeItem(k); } catch (e) {}
+  }
+  $("whoText").textContent = user ? `🎅 ${user}님, 기록이 랭킹에 올라갑니다.` : "로그인하지 않아도 플레이할 수 있습니다. 로그인하면 랭킹에 기록이 남습니다.";
+  $("btnLogin").hidden = $("btnSignup").hidden = !!user;
+  $("btnAccount").hidden = !user;
+}
+const AUTH_TEXT = {
+  login: ["로그인", "로그인", "처음이신가요? 회원가입"],
+  signup: ["회원가입", "가입하고 시작하기", "이미 계정이 있나요? 로그인"],
+  account: ["내 계정", "비밀번호 바꾸기", "로그아웃"]
+};
+function openAuth(m) {
+  if (panel !== "auth") authFrom = panel;
+  authMode = m;
+  const [title, main, other] = AUTH_TEXT[m];
+  $("authTitle").textContent = m === "account" ? user + "님" : title;
+  $("btnAuth").textContent = main;
+  $("btnSwitch").textContent = other;
+  $("nameField").hidden = m === "account";
+  $("nameHelp").hidden = m !== "signup";
+  $("pwField").hidden = m === "signup";
+  $("newField").hidden = m === "login";
+  $("pwLabel").textContent = m === "account" ? "지금 비밀번호" : "비밀번호";
+  $("pwNewLabel").textContent = m === "account" ? "새 비밀번호" : "비밀번호";
+  $("authError").textContent = "";
+  clearPasswords();
+  show("auth");
+  if (m !== "account") $("nick").focus();
+}
+function clearPasswords() {
+  for (const id of ["pw", "pwNew", "pwAgain"]) { $(id).value = ""; $(id).type = "password"; }
+  $("pwShow").checked = false;
+}
+function closeAuth() { clearPasswords(); show(authFrom); }
+
+// 비밀번호 원문은 이 기기를 떠나지 않습니다. 변환한 값만 서버로 보냅니다.
+async function makeKey(name, password) {
+  const enc = new TextEncoder(), salt = "santa-delivery:" + name.toLowerCase().replace(/ /g, "");
+  const base = await crypto.subtle.importKey("raw", enc.encode(password.normalize("NFC")), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations: 600000 }, base, 256);
+  return [...new Uint8Array(bits)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+const AUTH_ERRORS = {
+  "wrong login": "닉네임이나 비밀번호가 맞지 않습니다.",
+  "wrong password": "지금 비밀번호가 맞지 않습니다.",
+  "name taken": "이미 있는 닉네임입니다. 다른 닉네임을 써 주세요.",
+  "bad name": "쓸 수 없는 닉네임입니다. 다른 닉네임을 써 주세요.",
+  "too many requests": "시도가 너무 많습니다. 1분 뒤에 다시 해 주세요.",
+  "login required": "로그인이 만료됐습니다. 다시 로그인해 주세요."
+};
+async function submitAuth() {
+  if (authBusy) return;
+  const m = authMode, error = text => { $("authError").textContent = text; };
+  const name = m === "account" ? user : $("nick").value.normalize("NFC").replace(/\s+/g, " ").trim();
+  const now = $("pw").value, next = $("pwNew").value;
+  if (!name) { $("nick").focus(); return error("닉네임을 입력해 주세요."); }
+  if (!/^[가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9 _-]{1,10}$/.test(name) || !/[^ _-]/.test(name)) return error("닉네임은 한글, 영어, 숫자로 10글자까지 쓸 수 있습니다.");
+  if (m !== "signup" && !now) { $("pw").focus(); return error("비밀번호를 입력해 주세요."); }
+  if (m !== "login") {
+    if (next.length < 8) { $("pwNew").focus(); return error("비밀번호는 8글자 이상이어야 합니다."); }
+    if (next.toLowerCase().includes(name.toLowerCase()) && name.length > 3 || /^(.)\1*$/.test(next) || /^(12345678|password)/i.test(next)) return error("너무 쉬운 비밀번호입니다. 다르게 정해 주세요.");
+    if (next !== $("pwAgain").value) { $("pwAgain").focus(); return error("두 비밀번호가 서로 다릅니다."); }
+  }
+  authBusy = true; $("btnAuth").disabled = true; error("");
+  $("btnAuth").textContent = "확인하는 중입니다…";
+  try {
+    const key = await makeKey(name, m === "signup" ? next : now);
+    const r = m === "signup" ? await api("/signup", { name, key, old: load("santa-player") })
+      : m === "login" ? await api("/login", { name, key })
+      : await api("/password", { key, newKey: await makeKey(name, next) });
+    setUser(r.name, r.token);
+    if (m === "signup") try { localStorage.removeItem("santa-player"); localStorage.removeItem("santa-nick"); } catch (e) {}
+    closeAuth();
+    if (m === "account") $("whoText").textContent = "비밀번호를 바꿨습니다. 다른 기기에서는 다시 로그인해야 합니다.";
+    if (authFrom === "over" && lastResult && !lastResult.sent) submitScore(lastResult);
+  } catch (e) {
+    if (e.message === "login required") setUser(null);
+    error(AUTH_ERRORS[e.message] || "서버에 연결하지 못했습니다. 잠시 뒤 다시 해 주세요.");
+  } finally {
+    authBusy = false; $("btnAuth").disabled = false;
+    $("btnAuth").textContent = AUTH_TEXT[authMode][1];
+  }
+}
+function switchAuth() {
+  if (authBusy) return;
+  if (authMode !== "account") return openAuth(authMode === "login" ? "signup" : "login");
+  api("/logout", {}).catch(() => {});
+  setUser(null); closeAuth();
 }
 
 let rankMode = "normal", rankPeriod = "day", rankFrom = "start", rankSeq = 0;
@@ -728,7 +861,7 @@ async function drawRank() {
   list.replaceChildren();
   note.textContent = "불러오는 중입니다…";
   try {
-    const d = await api(`/top?mode=${rankMode}&period=${rankPeriod}&me=${playerId}`);
+    const d = await api(`/top?mode=${rankMode}&period=${rankPeriod}`);
     if (seq !== rankSeq) return;
     d.list.forEach((r, i) => {
       const li = document.createElement("li");
@@ -746,22 +879,13 @@ async function drawRank() {
   }
 }
 
-/* ───────── 닉네임과 모드 ───────── */
+/* ───────── 모드 선택과 처음 화면 ───────── */
 function setMode(m) {
   mode = m; CONFIG = MODES[m];
   lives = CONFIG.lives; misses = 0;
   press("modes", m);
   $("modeInfo").textContent = CONFIG.info;
   save("santa-mode", m);
-}
-function startGame() {
-  const v = $("nick").value.normalize("NFC").replace(/\s+/g, " ").trim();
-  const ok = /^[가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9 _-]{1,10}$/.test(v) && /[^ _-]/.test(v);
-  $("nickError").textContent = ok ? "" : v ? "한글, 영어, 숫자로 10글자까지 쓸 수 있습니다." : "닉네임을 입력해 주세요.";
-  if (!ok) { $("nick").focus(); return; }
-  nick = v; save("santa-nick", v);
-  $("nick").blur();
-  begin();
 }
 function goHome() { state = "start"; houses = []; gifts = []; lives = CONFIG.lives; score = combo = misses = wind = 0; show("start"); }
 
@@ -774,16 +898,24 @@ function toggleSound() {
 }
 $("btnSound").textContent = muted ? "🔇" : "🔊";
 
-$("nick").value = nick;
+setUser(user);
+if (user) api("/me", {}).then(r => setUser(r.name)).catch(e => { if (e.status === 401) setUser(null); });
 setMode(load("santa-mode") === "hard" ? "hard" : "normal");
-$("startForm").onsubmit = e => { e.preventDefault(); startGame(); };
+$("startForm").onsubmit = e => { e.preventDefault(); begin(); };
+$("authForm").onsubmit = e => { e.preventDefault(); submitAuth(); };
+$("btnLogin").onclick = () => openAuth("login");
+$("btnSignup").onclick = () => openAuth("signup");
+$("btnAccount").onclick = () => openAuth("account");
+$("btnSwitch").onclick = switchAuth;
+$("btnBack").onclick = () => { if (!authBusy) closeAuth(); };
+$("pwShow").onchange = e => { for (const id of ["pw", "pwNew", "pwAgain"]) $(id).type = e.target.checked ? "text" : "password"; };
 $("modes").onclick = e => { if (e.target.dataset.v) setMode(e.target.dataset.v); };
 $("rankModes").onclick = e => { if (e.target.dataset.v) { rankMode = e.target.dataset.v; drawRank(); } };
 $("rankPeriods").onclick = e => { if (e.target.dataset.v) { rankPeriod = e.target.dataset.v; drawRank(); } };
 $("btnRank").onclick = $("btnRank2").onclick = openRank;
 $("btnClose").onclick = closeRank;
 $("btnHome").onclick = goHome;
-$("btnRetry").onclick = () => submitScore(lastResult);
+$("btnRetry").onclick = () => user ? submitScore(lastResult) : openAuth("login");
 $("btnResume").onclick = resume;
 $("btnAgain").onclick = again;
 $("btnPause").onclick = e => { e.currentTarget.blur(); pause(); };
@@ -792,7 +924,8 @@ canvas.addEventListener("pointerdown", e => { e.preventDefault(); drop(); });
 addEventListener("contextmenu", e => { if (e.target.tagName !== "INPUT") e.preventDefault(); });
 
 addEventListener("keydown", e => {
-  if (e.target.tagName === "INPUT") return;  // 닉네임을 쓰는 중에는 단축키를 끕니다.
+  if (e.target.tagName === "INPUT") return;  // 글자를 입력하는 중에는 단축키를 끕니다.
+  if (panel === "auth") { if (e.code === "Escape" && !authBusy) closeAuth(); return; }
   if (panel === "rank") { if (e.code === "Escape") closeRank(); return; }
   if (e.repeat) { if (e.code === "Space") e.preventDefault(); return; }
   if (e.code === "KeyM") return toggleSound();
@@ -800,7 +933,7 @@ addEventListener("keydown", e => {
   if (e.code !== "Space" || ["BUTTON", "SUMMARY"].includes(e.target.tagName)) return;
   e.preventDefault();
   if (state === "play") drop();
-  else if (state === "start") startGame();
+  else if (state === "start") begin();
   else if (state === "pause") resume();
   else again();
 });
