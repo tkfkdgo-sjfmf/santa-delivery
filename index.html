@@ -52,6 +52,39 @@
   .main:hover { background: #982029; }
   button:focus-visible { outline: 3px solid #e8a62f; outline-offset: 2px; }
   .big { font-size: 52px !important; font-weight: 800; line-height: 1.1 !important; font-variant-numeric: tabular-nums; }
+  .panel { touch-action: pan-y; }
+  label { display: block; margin-top: 18px; text-align: left; font-weight: 700; font-size: 15px; }
+  input {
+    width: 100%; height: 48px; margin-top: 6px; padding: 0 14px; border: 2px solid #cdbf9f; border-radius: 10px;
+    background: #fff; color: #26364a; font: inherit; font-size: 17px; user-select: text; -webkit-user-select: text;
+  }
+  input:focus { outline: none; border-color: #b3262e; }
+  small { display: block; margin-top: 6px; font-size: 13px; line-height: 1.45; color: #5d6878; text-align: left; }
+  small:empty { display: none; }
+  small.error { color: #b3262e; font-weight: 700; }
+  .seg { display: flex; gap: 4px; margin-top: 14px; padding: 4px; border-radius: 12px; background: #e8dec7; }
+  .seg button {
+    flex: 1; min-height: 42px; border: 0; border-radius: 9px; background: none; color: #26364a;
+    font: inherit; font-size: 15px; font-weight: 700; cursor: pointer;
+  }
+  .seg button[aria-pressed="true"] { background: #26364a; color: #fff; }
+  .sub {
+    width: 100%; min-height: 46px; margin-top: 8px; border: 2px solid #cdbf9f; border-radius: 12px;
+    background: none; color: #26364a; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer;
+  }
+  .sub[hidden] { display: none; }
+  .row { display: flex; gap: 8px; }
+  #rankStatus { font-weight: 700; }
+  details { margin-top: 14px; text-align: left; font-size: 14px; }
+  summary { cursor: pointer; font-weight: 700; padding: 4px 0; }
+  details ul { margin-top: 4px; }
+  #rankList { list-style: none; margin: 12px 0 0; padding: 0; max-height: 44vh; overflow: auto; touch-action: pan-y; }
+  #rankList li { display: flex; gap: 10px; align-items: center; padding: 8px 10px; }
+  #rankList li:first-child { border-top: 0; }
+  #rankList .me { background: #fbe3b4; border-radius: 8px; font-weight: 800; }
+  .no { width: 30px; text-align: center; font-variant-numeric: tabular-nums; }
+  .who { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pt { font-weight: 800; font-variant-numeric: tabular-nums; }
   @media (max-height: 480px) {
     #hud > div:first-child { display: flex; align-items: center; gap: 12px; }
     #combo { margin: 0; }
@@ -82,17 +115,30 @@
 </div>
 
 <div class="panel" id="start">
-  <div class="card">
+  <form class="card" id="startForm" autocomplete="off">
     <h1>산타의 굴뚝 배달</h1>
-    <p>화면을 누르거나 스페이스바를 눌러<br>선물을 떨어뜨리세요.</p>
-    <ul>
-      <li>🎁 화살표가 있는 굴뚝에 선물을 넣으면 점수를 얻습니다.</li>
-      <li>🔥 불이 켜진 굴뚝에 넣으면 50점과 하트 하나를 잃습니다.</li>
-      <li>🎯 빗나가면 50점을 잃고, 3번 연속이면 하트도 잃습니다.</li>
-      <li>❤️ 배달할 굴뚝을 그냥 지나쳐도 하트를 잃습니다.</li>
-    </ul>
-    <button class="main" id="btnStart">배달 시작</button>
-  </div>
+    <p>화면을 누르거나 스페이스바를 눌러 선물을 떨어뜨리세요.</p>
+    <label for="nick">닉네임</label>
+    <input id="nick" type="text" maxlength="10" placeholder="예: 루돌프" enterkeyhint="go" aria-describedby="nickError nickHelp">
+    <small id="nickError" class="error" role="alert"></small>
+    <small id="nickHelp">랭킹에 모두에게 보이니 실명 대신 별명을 쓰세요.</small>
+    <div class="seg" id="modes" role="group" aria-label="난이도">
+      <button type="button" data-v="normal">보통</button>
+      <button type="button" data-v="hard">🔥 하드</button>
+    </div>
+    <small id="modeInfo"></small>
+    <button class="main" type="submit">배달 시작</button>
+    <button class="sub" type="button" id="btnRank">🏆 랭킹 보기</button>
+    <details>
+      <summary>게임 규칙</summary>
+      <ul>
+        <li>🎁 화살표가 있는 굴뚝에 선물을 넣으면 점수를 얻습니다.</li>
+        <li>🔥 불이 켜진 굴뚝에 넣으면 50점과 하트 하나를 잃습니다.</li>
+        <li>🎯 빗나가면 50점을 잃고, 연속으로 빗나가면 하트도 잃습니다.</li>
+        <li>❤️ 배달할 굴뚝을 그냥 지나쳐도 하트를 잃습니다.</li>
+      </ul>
+    </details>
+  </form>
 </div>
 
 <div class="panel" id="pause" hidden>
@@ -107,26 +153,67 @@
     <h1 id="overTitle">배달 끝!</h1>
     <p class="big" id="finalScore">0</p>
     <p id="finalInfo"></p>
+    <p id="rankStatus" role="status"></p>
+    <button class="sub" id="btnRetry" hidden>랭킹에 다시 올리기</button>
     <button class="main" id="btnAgain">다시 하기</button>
+    <div class="row">
+      <button class="sub" id="btnRank2">🏆 랭킹</button>
+      <button class="sub" id="btnHome">모드·닉네임</button>
+    </div>
+  </div>
+</div>
+
+<div class="panel" id="rank" hidden>
+  <div class="card">
+    <h1>🏆 랭킹</h1>
+    <div class="seg" id="rankModes" role="group" aria-label="난이도">
+      <button data-v="normal">보통</button>
+      <button data-v="hard">🔥 하드</button>
+    </div>
+    <div class="seg" id="rankPeriods" role="group" aria-label="기간">
+      <button data-v="day">오늘</button>
+      <button data-v="week">이번 주</button>
+      <button data-v="all">전체</button>
+    </div>
+    <ol id="rankList"></ol>
+    <small id="rankNote" role="status"></small>
+    <button class="main" id="btnClose">닫기</button>
   </div>
 </div>
 
 <script>
 "use strict";
 
+/* ───────── 랭킹 서버 주소 ───────── */
+const RANK_API = "https://santa-ranking.tkfkdgo-sjfmf.workers.dev";
+
 /* ───────── 난이도 설정: 숫자를 바꿔 게임을 조절해 보세요 ───────── */
-const CONFIG = {
-  lives: 3,            // 시작 하트 수
-  gravity: 1900,       // 선물이 떨어지는 가속도
-  chimneyWidth: 58,    // 굴뚝 너비 (클수록 쉬움)
-  maxSpeed: 780,       // 최고 속도
-  rampSeconds: 30,     // 속도가 오르는 데 걸리는 시간 (클수록 천천히)
-  windFrom: 8,         // 몇 번 배달한 뒤부터 바람이 부는지
-  hintUntil: 4,        // 몇 번 배달할 때까지 타이밍을 알려 주는지
-  missPenalty: 50,     // 빗나갈 때마다 잃는 점수
-  missLimit: 3,        // 몇 번 연속으로 빗나가면 하트를 잃는지
-  cooldown: 0.3        // 선물을 다시 던지기까지의 시간(초)
+const MODES = {
+  normal: {
+    label: "보통",
+    info: "하트 3개, 3번 연속 빗나가면 하트를 잃습니다.",
+    lives: 3,            // 시작 하트 수
+    gravity: 1900,       // 선물이 떨어지는 가속도
+    chimneyWidth: 58,    // 굴뚝 너비 (클수록 쉬움)
+    maxSpeed: 700,       // 최고 속도 (랭킹이 공평하도록 모든 기기에서 같음)
+    rampSeconds: 30,     // 속도가 오르는 데 걸리는 시간 (클수록 천천히)
+    windFrom: 8,         // 몇 번 배달한 뒤부터 바람이 부는지
+    wind: [140, 320],    // 바람 세기 (최소, 최대)
+    fireRate: 0.18,      // 불 켜진 굴뚝이 나오는 비율
+    hintUntil: 4,        // 몇 번 배달할 때까지 타이밍을 알려 주는지
+    missPenalty: 50,     // 빗나갈 때마다 잃는 점수
+    missLimit: 3,        // 몇 번 연속으로 빗나가면 하트를 잃는지
+    cooldown: 0.3        // 선물을 다시 던지기까지의 시간(초)
+  },
+  hard: {
+    label: "하드",
+    info: "더 빠르고 굴뚝이 좁습니다. 하트 2개, 처음부터 바람이 붑니다.",
+    lives: 2, gravity: 2500, chimneyWidth: 48, maxSpeed: 860, rampSeconds: 20,
+    windFrom: 0, wind: [240, 480], fireRate: 0.3, hintUntil: 0,
+    missPenalty: 50, missLimit: 2, cooldown: 0.3
+  }
 };
+let mode = "normal", CONFIG = MODES.normal;
 
 const $ = id => document.getElementById(id);
 const canvas = $("c"), ctx = canvas.getContext("2d");
@@ -134,21 +221,22 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /* ───────── 화면 크기 ───────── */
-let W = 900, H = 600, scale = 1;
+let W = 900, H = 600, scale = 1, lift = 0;
 function resize() {
   const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
   canvas.width = Math.round(w * dpr);
   canvas.height = Math.round(h * dpr);
   // 세로 화면에서도 앞의 굴뚝이 보이도록 최소 너비를 확보합니다.
-  const k = Math.min(h / 600, w / 480);
+  const k = Math.min(h / 600, w / 680);
   W = w / k; H = h / k; scale = k * dpr;
+  lift = Math.max(0, (H - 600) * 0.28);  // 긴 화면에서는 마을을 위로 올립니다.
 }
 addEventListener("resize", resize);
 resize();
 
 const sleighX = () => clamp(W * 0.2, 96, 200);
 const sleighY = () => H - 455 + Math.sin(time * 2.2) * 7;
-const topSpeed = () => Math.min(CONFIG.maxSpeed, (W - sleighX()) / 0.85);
+const topSpeed = () => CONFIG.maxSpeed;
 
 /* ───────── 게임 상태 ───────── */
 let state = "start";   // start | play | pause | over
@@ -157,8 +245,18 @@ let score = 0, combo = 0, bestCombo = 0, delivered = 0, lives = CONFIG.lives;
 let wind = 0, windTarget = 0, windTimer = 0;
 let misses = 0, cool = 0, shake = 0, fires = 0, spawned = 0, overAt = 0;
 let houses = [], gifts = [], bits = [], texts = [];
-let best = 0;
-try { best = Number(localStorage.getItem("santa-best")) || 0; } catch (e) {}
+
+/* ───────── 이 기기에 저장하는 값 ───────── */
+function load(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+function save(key, v) { try { localStorage.setItem(key, v); } catch (e) {} }
+const best = { normal: Number(load("santa-best")) || 0, hard: Number(load("santa-best-hard")) || 0 };
+let nick = load("santa-nick") || "";
+let playerId = load("santa-player");
+if (!playerId) {
+  playerId = "10000000-1000-4000-8000-100000000000".replace(/[018]/g, c =>
+    (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16));
+  save("santa-player", playerId);
+}
 
 const flakes = Array.from({ length: 90 }, () => ({
   x: Math.random(), y: Math.random(), r: rand(1, 3), s: rand(35, 90)
@@ -181,7 +279,7 @@ function spawnHouse() {
   const gap = Math.max(195, speed * rand(0.95 - hard * 0.25, 1.4 - hard * 0.4));
   const cx = last ? last.cx + gap : W + 120;
   const side = Math.random() < 0.5 ? -1 : 1;
-  const fire = spawned > 3 && fires < 2 && Math.random() < 0.18 + hard * 0.2;
+  const fire = spawned > 3 && fires < 2 && Math.random() < CONFIG.fireRate + hard * 0.2;
   fires = fire ? fires + 1 : 0;
   spawned++;
   houses.push({
@@ -227,7 +325,7 @@ function burst(x, y, colors, n) {
       r: rand(2, 5), color: colors[i % colors.length] });
   }
 }
-const say = (x, y, text, color) => texts.push({ x: clamp(x, 105, W - 105), y, text, color, life: 1.1 });
+const say = (x, y, text, color) => texts.push({ x: clamp(x, 150, W - 150), y, text, color, life: 1.1 });
 
 function loseLife() {
   combo = 0; lives--; shake = 0.3;
@@ -304,7 +402,7 @@ function update(dt) {
     if (windTimer <= 0) {
       windTimer = rand(5, 8);
       windTarget = Math.random() < 0.25 ? 0
-        : rand(170, 400) * (Math.random() < 0.5 ? -1 : 1) * clamp(W / 900, 0.55, 1);
+        : rand(...CONFIG.wind) * (Math.random() < 0.5 ? -1 : 1);
     }
     wind += (windTarget - wind) * Math.min(1, dt * 2);
   }
@@ -338,7 +436,7 @@ function update(dt) {
   for (const h of houses) {
     if (!h.fire && !h.done && !h.missed && h.cx < -20) {
       h.missed = true;
-      say(105, chimneyTop(h) - 30, "그냥 지나쳤어요", "#ff9d9d");
+      say(150, chimneyTop(h) - 30, "그냥 지나쳤어요", "#ff9d9d");
       loseLife();
       if (state !== "play") return;
     }
@@ -361,9 +459,9 @@ function drawSky() {
   ctx.fillStyle = "rgba(255,255,255,.7)";
   for (let i = 0; i < 45; i++) {
     const r = 0.7 + (i % 3) * 0.5;
-    ctx.fillRect((i * 137.5) % W, (i * 71.3) % (H * 0.55), r, r);
+    ctx.fillRect((i * 137.5) % W, (i * 71.3) % ((H - lift) * 0.55), r, r);
   }
-  const mx = W * 0.68, my = Math.max(105, H - 480);
+  const mx = W * 0.68, my = Math.max(105, H - 480) - lift;
   ctx.fillStyle = "rgba(255,240,200,.1)"; circle(mx, my, 72); ctx.fill();
   ctx.fillStyle = "#f7ebc8"; circle(mx, my, 44); ctx.fill();
   ctx.fillStyle = "rgba(200,180,130,.35)";
@@ -439,9 +537,9 @@ function drawHouse(h) {
 }
 
 function drawGround() {
-  ctx.fillStyle = "#e4f0f5"; ctx.beginPath(); ctx.moveTo(-10, H + 10);
+  ctx.fillStyle = "#e4f0f5"; ctx.beginPath(); ctx.moveTo(-10, H + lift + 10);
   for (let x = -10; x <= W + 20; x += 20) ctx.lineTo(x, H - 38 - Math.sin((x + scroll) * 0.02) * 5);
-  ctx.lineTo(W + 20, H + 10); ctx.fill();
+  ctx.lineTo(W + 20, H + lift + 10); ctx.fill();
 }
 
 function drawGift(x, y, s, color, rot) {
@@ -499,24 +597,30 @@ function drawSleigh() {
 }
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const dprFont = () => 0.75 * W / innerWidth;  // 작은 화면에서도 글자가 읽히도록
 function draw() {
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   if (shake > 0 && !calm.matches) ctx.translate(rand(-5, 5), rand(-5, 5));
-  drawSky(); drawHills();
+  drawSky();
+  ctx.save(); ctx.translate(0, -lift);
+  drawHills();
   for (const h of houses) drawHouse(h);
   drawGround();
   for (const g of gifts) drawGift(g.x, g.y, 11, g.color, g.rot);
   drawSleigh();
   for (const b of bits) { ctx.globalAlpha = clamp(b.life * 2, 0, 1); ctx.fillStyle = b.color; circle(b.x, b.y, b.r); ctx.fill(); }
+  ctx.restore();
   ctx.globalAlpha = 0.85; ctx.fillStyle = "#fff";
   for (const f of flakes) { circle(f.x * W, f.y * H, f.r); ctx.fill(); }
+  ctx.save(); ctx.translate(0, -lift);
   ctx.textAlign = "center"; ctx.lineJoin = "round";
-  ctx.font = '800 22px "Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif';
+  ctx.font = '800 ' + clamp(22 * dprFont(), 22, 32) + 'px "Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif';
   for (const t of texts) {
     ctx.globalAlpha = clamp(t.life * 2, 0, 1);
     ctx.strokeStyle = "#0d2036"; ctx.lineWidth = 5; ctx.strokeText(t.text, t.x, t.y);
     ctx.fillStyle = t.color; ctx.fillText(t.text, t.x, t.y);
   }
+  ctx.restore();
   ctx.globalAlpha = 1;
 }
 
@@ -524,7 +628,7 @@ function setText(id, s) { const e = $(id); if (e.textContent !== s) e.textConten
 function updateHud() {
   setText("score", score.toLocaleString());
   setText("combo", combo > 1 ? combo + "연속" + (multiplier() > 1 ? "  점수 ×" + multiplier() : "") : "");
-  setText("lives", "❤️".repeat(Math.max(0, lives)) + "🖤".repeat(CONFIG.lives - Math.max(0, lives)));
+  setText("lives", "❤️".repeat(Math.max(0, lives)) + "🖤".repeat(Math.max(0, CONFIG.lives - Math.max(0, lives))));
   setText("misses", misses ? "실수 " + "●".repeat(misses) + "○".repeat(CONFIG.missLimit - misses) : "");
   const a = Math.abs(wind);
   setText("wind", a < 45 ? "" : "바람 " + (wind > 0 ? "→" : "←").repeat(a > 270 ? 2 : 1));
@@ -532,7 +636,7 @@ function updateHud() {
 
 /* ───────── 소리 (파일 없이 코드로 생성) ───────── */
 let audio = null, muted = false;
-try { muted = localStorage.getItem("santa-muted") === "1"; } catch (e) {}
+muted = load("santa-muted") === "1";
 function initAudio() {
   try {
     audio = audio || new (window.AudioContext || window.webkitAudioContext)();
@@ -557,48 +661,146 @@ function sound(name) {
 }
 
 /* ───────── 화면 전환과 조작 ───────── */
+let panel = "start";
 function show(id) {
-  for (const p of ["start", "pause", "over"]) $(p).hidden = p !== id;
+  panel = id;
+  for (const p of ["start", "pause", "over", "rank"]) $(p).hidden = p !== id;
   $("btnPause").style.visibility = state === "play" ? "visible" : "hidden";
 }
-function begin() { initAudio(); reset(); state = "play"; show(null); }
+function begin() {
+  initAudio(); reset(); state = "play"; show(null);
+  runId = api("/start", { mode }).then(r => r.run).catch(() => null);
+}
 function pause() { if (state === "play") { state = "pause"; show("pause"); } }
 function resume() { if (state === "pause") { initAudio(); state = "play"; show(null); } }
 function gameOver() {
   state = "over"; overAt = performance.now();
-  const record = score > best;
-  if (record) { best = score; try { localStorage.setItem("santa-best", String(best)); } catch (e) {} }
-  $("overTitle").textContent = record ? "🎉 최고 기록!" : "배달 끝!";
+  const record = score > best[mode];
+  if (record) { best[mode] = score; save(mode === "hard" ? "santa-best-hard" : "santa-best", String(score)); }
+  $("overTitle").textContent = record ? "🎉 내 최고 기록!" : "배달 끝!";
   $("finalScore").textContent = score.toLocaleString();
-  $("finalInfo").textContent = `선물 ${delivered}개 배달, 최대 ${bestCombo}연속. 최고 점수는 ${best.toLocaleString()}점입니다.`;
+  $("finalInfo").textContent = `${MODES[mode].label} 모드, 선물 ${delivered}개, 최대 ${bestCombo}연속. 내 최고 점수 ${best[mode].toLocaleString()}점`;
   sound("over");
   show("over");
+  submitScore({ run: runId, mode, score, delivered });
 }
+
+/* ───────── 랭킹 ───────── */
+let runId = Promise.resolve(null), lastResult = null;
+async function api(path, body) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const res = await fetch(RANK_API + path, body
+      ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: ctl.signal }
+      : { signal: ctl.signal });
+    if (!res.ok) throw new Error(String(res.status));
+    return await res.json();
+  } finally { clearTimeout(timer); }
+}
+async function submitScore(result) {
+  lastResult = result;
+  const status = $("rankStatus");
+  const put = text => { if (lastResult === result) status.textContent = text; };
+  $("btnRetry").hidden = true;
+  if (result.score <= 0) return put("점수를 얻으면 랭킹에 올라갑니다.");
+  put("랭킹에 올리는 중입니다…");
+  const run = await result.run;
+  if (!run) return put("인터넷이나 서버에 연결되지 않아 이번 점수는 랭킹에 올리지 못했습니다.");
+  try {
+    const { ranks } = await api("/score", { pid: playerId, name: nick, run, mode: result.mode, score: result.score, delivered: result.delivered });
+    put(`내 순위: 오늘 ${ranks.day.rank}위, 이번 주 ${ranks.week.rank}위, 전체 ${ranks.all.rank}위`);
+  } catch (e) {
+    put("랭킹에 올리지 못했습니다.");
+    // 서버가 점수를 거절한 경우(400)는 다시 보내도 같으므로 버튼을 숨깁니다.
+    if (lastResult === result) $("btnRetry").hidden = e.message === "400";
+  }
+}
+
+let rankMode = "normal", rankPeriod = "day", rankFrom = "start", rankSeq = 0;
+function openRank() { rankFrom = panel; rankMode = mode; show("rank"); drawRank(); }
+function closeRank() { show(rankFrom); }
+function press(group, value) {
+  for (const b of $(group).children) b.setAttribute("aria-pressed", String(b.dataset.v === value));
+}
+async function drawRank() {
+  press("rankModes", rankMode); press("rankPeriods", rankPeriod);
+  const seq = ++rankSeq, list = $("rankList"), note = $("rankNote");
+  list.replaceChildren();
+  note.textContent = "불러오는 중입니다…";
+  try {
+    const d = await api(`/top?mode=${rankMode}&period=${rankPeriod}&me=${playerId}`);
+    if (seq !== rankSeq) return;
+    d.list.forEach((r, i) => {
+      const li = document.createElement("li");
+      if (r.me) li.className = "me";
+      for (const [c, t] of [["no", ["🥇", "🥈", "🥉"][i] || String(i + 1)], ["who", r.name + (r.me ? " (나)" : "")], ["pt", r.score.toLocaleString()]]) {
+        const e = document.createElement("span"); e.className = c; e.textContent = t; li.append(e);
+      }
+      list.append(li);
+    });
+    note.textContent = !d.list.length ? "아직 기록이 없습니다. 첫 번째 주인공이 되어 보세요!"
+      : d.me && d.me.rank > 20 ? `내 순위는 ${d.me.rank}위, ${d.me.score.toLocaleString()}점입니다.`
+      : { day: "매일 자정에 새로 시작합니다.", week: "매주 월요일 0시에 새로 시작합니다.", all: "지금까지의 최고 기록입니다." }[rankPeriod];
+  } catch (e) {
+    if (seq === rankSeq) note.textContent = "랭킹을 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.";
+  }
+}
+
+/* ───────── 닉네임과 모드 ───────── */
+function setMode(m) {
+  mode = m; CONFIG = MODES[m];
+  lives = CONFIG.lives; misses = 0;
+  press("modes", m);
+  $("modeInfo").textContent = CONFIG.info;
+  save("santa-mode", m);
+}
+function startGame() {
+  const v = $("nick").value.normalize("NFC").replace(/\s+/g, " ").trim();
+  const ok = /^[가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9 _-]{1,10}$/.test(v) && /[^ _-]/.test(v);
+  $("nickError").textContent = ok ? "" : v ? "한글, 영어, 숫자로 10글자까지 쓸 수 있습니다." : "닉네임을 입력해 주세요.";
+  if (!ok) { $("nick").focus(); return; }
+  nick = v; save("santa-nick", v);
+  $("nick").blur();
+  begin();
+}
+function goHome() { state = "start"; houses = []; gifts = []; lives = CONFIG.lives; score = combo = misses = wind = 0; show("start"); }
+
 // 게임이 끝나는 순간 연타하다가 바로 재시작되는 것을 막습니다.
 function again() { if (state === "over" && performance.now() - overAt > 600) begin(); }
 function toggleSound() {
   muted = !muted; initAudio();
   $("btnSound").textContent = muted ? "🔇" : "🔊";
-  try { localStorage.setItem("santa-muted", muted ? "1" : "0"); } catch (e) {}
+  save("santa-muted", muted ? "1" : "0");
 }
 $("btnSound").textContent = muted ? "🔇" : "🔊";
 
-$("btnStart").onclick = begin;
+$("nick").value = nick;
+setMode(load("santa-mode") === "hard" ? "hard" : "normal");
+$("startForm").onsubmit = e => { e.preventDefault(); startGame(); };
+$("modes").onclick = e => { if (e.target.dataset.v) setMode(e.target.dataset.v); };
+$("rankModes").onclick = e => { if (e.target.dataset.v) { rankMode = e.target.dataset.v; drawRank(); } };
+$("rankPeriods").onclick = e => { if (e.target.dataset.v) { rankPeriod = e.target.dataset.v; drawRank(); } };
+$("btnRank").onclick = $("btnRank2").onclick = openRank;
+$("btnClose").onclick = closeRank;
+$("btnHome").onclick = goHome;
+$("btnRetry").onclick = () => submitScore(lastResult);
 $("btnResume").onclick = resume;
 $("btnAgain").onclick = again;
 $("btnPause").onclick = e => { e.currentTarget.blur(); pause(); };
 $("btnSound").onclick = e => { e.currentTarget.blur(); toggleSound(); };
 canvas.addEventListener("pointerdown", e => { e.preventDefault(); drop(); });
-addEventListener("contextmenu", e => e.preventDefault());
+addEventListener("contextmenu", e => { if (e.target.tagName !== "INPUT") e.preventDefault(); });
 
 addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT") return;  // 닉네임을 쓰는 중에는 단축키를 끕니다.
+  if (panel === "rank") { if (e.code === "Escape") closeRank(); return; }
   if (e.repeat) { if (e.code === "Space") e.preventDefault(); return; }
   if (e.code === "KeyM") return toggleSound();
   if (e.code === "KeyP" || e.code === "Escape") return state === "pause" ? resume() : pause();
-  if (e.code !== "Space" || e.target.tagName === "BUTTON") return;
+  if (e.code !== "Space" || ["BUTTON", "SUMMARY"].includes(e.target.tagName)) return;
   e.preventDefault();
   if (state === "play") drop();
-  else if (state === "start") begin();
+  else if (state === "start") startGame();
   else if (state === "pause") resume();
   else again();
 });
