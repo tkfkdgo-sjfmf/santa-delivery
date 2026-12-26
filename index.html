@@ -221,36 +221,117 @@
 
 <script>
 "use strict";
+(() => {
 
 /* ───────── 랭킹 서버 주소 ───────── */
 const RANK_API = "https://santa-ranking.tkfkdgo-sjfmf.workers.dev";
 
-/* ───────── 난이도 설정: 숫자를 바꿔 게임을 조절해 보세요 ───────── */
-const MODES = {
-  normal: {
-    label: "보통",
-    info: "하트 3개, 3번 연속 빗나가면 하트를 잃습니다.",
-    lives: 3,            // 시작 하트 수
-    gravity: 1900,       // 선물이 떨어지는 가속도
-    chimneyWidth: 58,    // 굴뚝 너비 (클수록 쉬움)
-    maxSpeed: 700,       // 최고 속도 (랭킹이 공평하도록 모든 기기에서 같음)
-    rampSeconds: 30,     // 속도가 오르는 데 걸리는 시간 (클수록 천천히)
-    windFrom: 8,         // 몇 번 배달한 뒤부터 바람이 부는지
-    wind: [140, 320],    // 바람 세기 (최소, 최대)
-    fireRate: 0.18,      // 불 켜진 굴뚝이 나오는 비율
-    hintUntil: 4,        // 몇 번 배달할 때까지 타이밍을 알려 주는지
-    missPenalty: 50,     // 빗나갈 때마다 잃는 점수
-    missLimit: 3,        // 몇 번 연속으로 빗나가면 하트를 잃는지
-    cooldown: 0.3        // 선물을 다시 던지기까지의 시간(초)
-  },
-  hard: {
-    label: "하드",
-    info: "더 빠르고 굴뚝이 좁습니다. 하트 2개, 처음부터 바람이 붑니다.",
-    lives: 2, gravity: 2500, chimneyWidth: 48, maxSpeed: 860, rampSeconds: 20,
-    windFrom: 0, wind: [240, 480], fireRate: 0.3, hintUntil: 0,
-    missPenalty: 50, missLimit: 2, cooldown: 0.3
-  }
+/* ───── 게임 규칙: 게임 화면과 랭킹 서버가 똑같이 씁니다 ─────
+   같은 번호(seed)와 같은 입력이면 언제나 같은 결과가 나옵니다.
+   x는 썰매 기준 거리, y는 높이 600 화면 기준, 1초는 60틱입니다. */
+const RULES = {
+  normal: { lives: 3, gravity: 1900, chimney: 58, maxSpeed: 700, ramp: 30, windFrom: 8, wind: [140, 320], fireRate: 0.18, penalty: 50, missLimit: 3, cooldown: 0.3 },
+  hard: { lives: 2, gravity: 2500, chimney: 48, maxSpeed: 860, ramp: 20, windFrom: 0, wind: [240, 480], fireRate: 0.3, penalty: 50, missLimit: 2, cooldown: 0.3 }
 };
+const DT = 1 / 60, DROP_X = -14, DROP_Y = 171, DROP_VY = 120;
+function createSim(mode, seed) {
+  const C = RULES[mode], half = C.chimney / 2;
+  let r = seed >>> 0, slow = 1, ease = 1, target = 0, windTimer = 0, fires = 0;
+  const rnd = () => {
+    r = (r + 0x6D2B79F5) | 0;
+    let t = Math.imul(r ^ (r >>> 15), 1 | r);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const rand = (a, b) => a + rnd() * (b - a);
+  const s = { tick: 0, over: false, score: 0, combo: 0, bestCombo: 0, delivered: 0, lives: C.lives, misses: 0,
+    speed: C.maxSpeed * 0.62, wind: 0, cool: 0, spawned: 0, houses: [], gifts: [], events: [], errSum: 0, errSq: 0 };
+  const emit = (type, x, y, extra) => s.events.push({ type, x, y, ...extra });
+  const lose = () => { s.combo = 0; if (--s.lives <= 0) s.over = true; };
+  function spawn() {
+    const last = s.houses[s.houses.length - 1], hard = 1 - ease, w = rand(130, 165);
+    const gap = Math.max(195, s.speed * rand(0.95 - hard * 0.25, 1.4 - hard * 0.4));
+    const cx = last ? last.cx + gap : 850, side = rnd() < 0.5 ? -1 : 1;
+    const fire = s.spawned > 3 && fires < 2 && rnd() < C.fireRate + hard * 0.2;
+    fires = fire ? fires + 1 : 0;
+    const wall = rand(85, 135), eave = 560 - wall;
+    s.houses.push({ cx, w, fire, x: cx - w / 2 - side * w * 0.18, wall, eave, top: eave - 78, n: ++s.spawned, done: false });
+  }
+  function miss(type, x, y, color) {
+    s.combo = 0; s.score = Math.max(0, s.score - C.penalty);
+    const strike = ++s.misses >= C.missLimit;
+    if (strike) { s.misses = 0; lose(); }
+    emit(type, x, y, { strike, color });
+  }
+  function land(h, x) {
+    if (h.fire) { s.score = Math.max(0, s.score - 50); lose(); return emit("fire", h.cx, h.top); }
+    if (h.done) return miss("already", h.cx, h.top + 8);
+    h.done = true; s.delivered++; s.combo++; s.misses = 0;
+    s.bestCombo = Math.max(s.bestCombo, s.combo);
+    const err = x - h.cx, perfect = Math.abs(err) < 9;
+    s.errSum += err; s.errSq += err * err;
+    const pts = (perfect ? 150 : 100) * Math.min(5, 1 + Math.floor(s.combo / 4));
+    s.score += pts;
+    emit(perfect ? "perfect" : "good", h.cx, h.top, { pts });
+  }
+  s.step = drop => {
+    if (s.over) return;
+    s.tick++;
+    s.cool = Math.max(0, s.cool - DT);
+    if (drop && s.cool <= 0) {
+      s.cool = C.cooldown;
+      s.gifts.push({ x: DROP_X, y: DROP_Y, vx: 0, vy: DROP_VY, n: s.tick });
+      emit("drop", DROP_X, DROP_Y);
+    }
+    slow *= 1 - DT / C.ramp; ease *= 1 - DT / 35;
+    s.speed = C.maxSpeed * (1 - 0.38 * slow);
+    if (s.delivered >= C.windFrom) {
+      windTimer -= DT;
+      if (windTimer <= 0) {
+        windTimer = rand(5, 8);
+        target = rnd() < 0.25 ? 0 : rand(C.wind[0], C.wind[1]) * (rnd() < 0.5 ? -1 : 1);
+      }
+      s.wind += (target - s.wind) * DT * 2;
+    }
+    const move = s.speed * DT;
+    for (const h of s.houses) { h.x -= move; h.cx -= move; }
+    while (!s.houses.length || s.houses[s.houses.length - 1].cx < 1400) spawn();
+    let gone = false;
+    for (const g of s.gifts) {
+      const x0 = g.x, y0 = g.y;
+      g.vx += (s.wind - s.speed * 0.5) * DT; g.vy += C.gravity * DT;
+      g.x += g.vx * DT; g.y += g.vy * DT;
+      if (g.y < 340) continue;
+      for (const h of s.houses) {
+        if (h.x > g.x + 60) break;
+        if (y0 <= h.top && g.y > h.top) {
+          // 한 틱 사이에 굴뚝 높이를 지난 순간의 위치로 판정합니다.
+          const f = (h.top - y0) / (g.y - y0), x = x0 + (g.x - x0) * f + move * (f - 1);
+          if (Math.abs(x - h.cx) < half) { g.dead = true; land(h, x); break; }
+        }
+        const roof = Math.abs(g.x - h.x - h.w / 2) / (h.w / 2 + 12);
+        if (g.y > h.top + 20 && Math.abs(g.x - h.cx) < half || roof <= 1 && g.y > h.eave - 52 + 52 * roof) { g.dead = true; miss("miss", g.x, g.y, g.n); break; }
+      }
+      if (!g.dead && g.y > 556) { g.dead = true; miss("miss", g.x, g.y, g.n); }
+      if (g.dead) gone = true;
+      if (s.over) return;
+    }
+    if (gone) s.gifts = s.gifts.filter(g => !g.dead);
+    for (const h of s.houses) {
+      if (h.cx > -170) break;
+      if (!h.fire && !h.done && !h.missed) { h.missed = true; lose(); emit("pass", h.cx, h.top); if (s.over) return; }
+    }
+    if (s.houses[0].x + s.houses[0].w < -400) s.houses.shift();
+  };
+  return s;
+}
+
+/* ───────── 모드 설명 (난이도 숫자는 랭킹 서버와 함께 바꿔야 합니다) ───────── */
+const MODES = {
+  normal: { label: "보통", info: "하트 3개, 3번 연속 빗나가면 하트를 잃습니다.", hintUntil: 4 },
+  hard: { label: "하드", info: "더 빠르고 굴뚝이 좁습니다. 하트 2개, 처음부터 바람이 붑니다.", hintUntil: 0 }
+};
+for (const m in MODES) Object.assign(MODES[m], RULES[m]);
 let mode = "normal", CONFIG = MODES.normal;
 
 const $ = id => document.getElementById(id);
@@ -273,15 +354,14 @@ addEventListener("resize", resize);
 resize();
 
 const sleighX = () => clamp(W * 0.2, 96, 200);
-const sleighY = () => H - 455 + Math.sin(time * 2.2) * 7;
-const topSpeed = () => CONFIG.maxSpeed;
+const sleighY = () => H - 455 + Math.sin(time * 2.2) * 4;
 
 /* ───────── 게임 상태 ───────── */
 let state = "start";   // start | play | pause | over
 let time = 0, playTime = 0, scroll = 0, speed = 0;
-let score = 0, combo = 0, bestCombo = 0, delivered = 0, lives = CONFIG.lives;
-let wind = 0, windTarget = 0, windTimer = 0;
-let misses = 0, cool = 0, shake = 0, fires = 0, spawned = 0, overAt = 0;
+let score = 0, combo = 0, bestCombo = 0, delivered = 0, lives = CONFIG.lives, misses = 0;
+let sim = null, inputs = [], want = false, acc = 0;
+let wind = 0, shake = 0, overAt = 0;
 let houses = [], gifts = [], bits = [], texts = [];
 
 /* ───────── 이 기기에 저장하는 값 ───────── */
@@ -294,61 +374,31 @@ const flakes = Array.from({ length: 90 }, () => ({
   x: Math.random(), y: Math.random(), r: rand(1, 3), s: rand(35, 90)
 }));
 
-function reset() {
-  playTime = score = combo = bestCombo = delivered = 0;
-  lives = CONFIG.lives;
-  misses = wind = windTarget = windTimer = cool = shake = fires = spawned = 0;
-  houses = []; gifts = []; bits = []; texts = [];
-  speed = topSpeed() * 0.62;
+function reset(seed) {
+  sim = createSim(mode, seed);
+  inputs = []; want = false; acc = shake = 0;
+  bits = []; texts = [];
+  sync();
 }
-
-/* ───────── 집 만들기 ───────── */
+// 규칙 계산 결과를 화면에 쓰는 값으로 옮깁니다.
+function sync() {
+  ({ score, combo, bestCombo, delivered, lives, misses, speed, wind, houses, gifts } = sim);
+}
 const WALLS = ["#7d4a4a", "#4c6476", "#6d6050", "#56705f", "#76566c"];
-function spawnHouse() {
-  const last = houses[houses.length - 1];
-  const hard = 1 - Math.exp(-playTime / 35);
-  const w = rand(130, 165);
-  const gap = Math.max(195, speed * rand(0.95 - hard * 0.25, 1.4 - hard * 0.4));
-  const cx = last ? last.cx + gap : W + 120;
-  const side = Math.random() < 0.5 ? -1 : 1;
-  const fire = spawned > 3 && fires < 2 && Math.random() < CONFIG.fireRate + hard * 0.2;
-  fires = fire ? fires + 1 : 0;
-  spawned++;
-  houses.push({
-    cx, w, fire,
-    x: cx - w / 2 - side * w * 0.18,  // 집 왼쪽 끝
-    wall: rand(85, 135),              // 벽 높이
-    color: WALLS[spawned % WALLS.length],
-    done: false, seed: Math.random() * 9
-  });
-}
+const GIFTS = ["#d5373f", "#2f9a63", "#e9b13b", "#4d8fd0"];
+
 const eaveY = h => H - 40 - h.wall;
 const ridgeY = h => eaveY(h) - 52;
 const chimneyTop = h => ridgeY(h) - 26;
-function roofY(h, x) {
-  const t = Math.abs(x - (h.x + h.w / 2)) / (h.w / 2 + 12);
-  return t > 1 ? Infinity : ridgeY(h) + 52 * t;
-}
 
 /* ───────── 선물 떨어뜨리기 ───────── */
-const GIFT_VY = 120;
-const giftStart = () => ({ x: sleighX() - 14, y: sleighY() + 26 });
-const giftAccel = () => -speed * 0.5 + wind;
-
-function drop() {
-  if (state !== "play" || cool > 0) return;
-  cool = CONFIG.cooldown;
-  const p = giftStart();
-  gifts.push({ x: p.x, y: p.y, vx: 0, vy: GIFT_VY, rot: 0,
-    color: ["#d5373f", "#2f9a63", "#e9b13b", "#4d8fd0"][Math.floor(Math.random() * 4)] });
-  sound("drop");
-}
+function drop() { if (state === "play") want = true; }
 
 // 지금 던지면 이 굴뚝에 얼마나 빗나가는지 계산 (초보자용 타이밍 힌트)
 function aimError(h) {
-  const p = giftStart(), g = CONFIG.gravity, d = chimneyTop(h) - p.y;
-  const t = (-GIFT_VY + Math.sqrt(GIFT_VY * GIFT_VY + 2 * g * d)) / g;
-  return (h.cx - speed * t) - (p.x + 0.5 * giftAccel() * t * t);
+  const g = CONFIG.gravity, d = h.top - DROP_Y;
+  const t = (-DROP_VY + Math.sqrt(DROP_VY * DROP_VY + 2 * g * d)) / g;
+  return (h.cx - speed * t) - (DROP_X + 0.25 * (2 * wind - speed) * t * t);
 }
 
 function burst(x, y, colors, n) {
@@ -359,45 +409,29 @@ function burst(x, y, colors, n) {
 }
 const say = (x, y, text, color) => texts.push({ x: clamp(x, 150, W - 150), y, text, color, life: 1.1 });
 
-function loseLife() {
-  combo = 0; lives--; shake = 0.3;
-  sound("bad");
-  if (lives <= 0) gameOver();
-}
-
-// 아무 때나 연타하는 것을 막는 벌칙
-function missed(x, y, text) {
-  combo = 0; misses++;
-  score = Math.max(0, score - CONFIG.missPenalty);
-  if (misses >= CONFIG.missLimit) {
-    misses = 0;
+// 규칙 계산에서 일어난 일을 효과와 소리로 보여 줍니다.
+function react(e) {
+  const x = e.x + sleighX(), y = e.y + H - 600;
+  if (e.type === "drop") return sound("drop");
+  if (e.type === "good" || e.type === "perfect") {
+    const perfect = e.type === "perfect";
+    burst(x, y, ["#ffd479", "#fff", "#7fd6a0"], perfect ? 26 : 14);
+    say(x, y - 40, (perfect ? "완벽해요! +" : "+") + e.pts, perfect ? "#ffd479" : "#fff");
+    return sound(e.type);
+  }
+  if (e.type === "miss") burst(x, y, [GIFTS[e.color % 4], "#fff"], 8);
+  if (e.type === "fire") {
+    burst(x, y, ["#ff8a2b", "#ffd05a", "#555"], 18);
+    say(x, y - 40, "앗, 뜨거워! -50", "#ff9d6b");
+  } else if (e.type === "pass") {
+    say(150, y - 30, "그냥 지나쳤어요", "#ff9d9d");
+  } else if (e.strike) {
     say(x, y - 24, CONFIG.missLimit + "번 연속 실수! 하트 -1", "#ff9d9d");
-    loseLife();
   } else {
-    say(x, y - 24, text + " -" + CONFIG.missPenalty, "#ffc9a8");
-    sound("miss");
+    say(x, y - 24, (e.type === "already" ? "이미 배달했어요" : "빗나갔어요") + " -" + CONFIG.penalty, "#ffc9a8");
+    return sound("miss");
   }
-}
-
-function deliver(h, g) {
-  const y = chimneyTop(h);
-  if (h.fire) {
-    score = Math.max(0, score - 50);
-    burst(h.cx, y, ["#ff8a2b", "#ffd05a", "#555"], 18);
-    say(h.cx, y - 40, "앗, 뜨거워! -50", "#ff9d6b");
-    loseLife();
-  } else if (h.done) {
-    missed(h.cx, y - 16, "이미 배달했어요");
-  } else {
-    h.done = true; delivered++; combo++; misses = 0;
-    bestCombo = Math.max(bestCombo, combo);
-    const perfect = Math.abs(g.x - h.cx) < 9;
-    const pts = (perfect ? 150 : 100) * multiplier();
-    score += pts;
-    burst(h.cx, y, ["#ffd479", "#fff", "#7fd6a0"], perfect ? 26 : 14);
-    say(h.cx, y - 40, (perfect ? "완벽해요! +" : "+") + pts, perfect ? "#ffd479" : "#fff");
-    sound(perfect ? "perfect" : "good");
-  }
+  shake = 0.3; sound("bad");
 }
 const multiplier = () => Math.min(5, 1 + Math.floor(combo / 4));
 
@@ -421,59 +455,23 @@ function update(dt) {
   texts = texts.filter(t => t.life > 0);
   shake = Math.max(0, shake - dt);
 
-  for (const h of houses) { h.x -= speed * dt; h.cx -= speed * dt; }
-  if (!moving) return;
-
-  playTime += dt;
-  cool = Math.max(0, cool - dt);
-  const max = topSpeed();
-  speed = max * (1 - 0.38 * Math.exp(-playTime / CONFIG.rampSeconds));
-
-  if (delivered >= CONFIG.windFrom) {
-    windTimer -= dt;
-    if (windTimer <= 0) {
-      windTimer = rand(5, 8);
-      windTarget = Math.random() < 0.25 ? 0
-        : rand(...CONFIG.wind) * (Math.random() < 0.5 ? -1 : 1);
-    }
-    wind += (windTarget - wind) * Math.min(1, dt * 2);
+  if (!moving) {
+    for (const h of houses) { h.x -= speed * dt; h.cx -= speed * dt; }
+    return;
   }
-
-  while (!houses.length || houses[houses.length - 1].cx < W + 250) spawnHouse();
-
-  for (const g of gifts) {
-    const oldY = g.y;
-    g.vx += giftAccel() * dt;
-    g.vy += CONFIG.gravity * dt;
-    g.x += g.vx * dt;
-    g.y += g.vy * dt;
-    g.rot += dt * 3;
-    for (const h of houses) {
-      const top = chimneyTop(h), half = CONFIG.chimneyWidth / 2;
-      if (oldY <= top && g.y > top && Math.abs(g.x - h.cx) < half) {
-        g.dead = true; deliver(h, g); break;
-      }
-      const hitSide = g.y > top + 6 && Math.abs(g.x - h.cx) < half;
-      if (hitSide || g.y > roofY(h, g.x)) { g.dead = true; g.miss = true; break; }
-    }
-    if (g.y > H - 44) { g.dead = true; g.miss = true; }
-    if (g.miss) {
-      burst(g.x, g.y, [g.color, "#fff"], 8);
-      missed(g.x, g.y, "빗나갔어요");
-    }
-    if (state !== "play") return;
+  // 화면 주사율과 상관없이 항상 1초에 60번 계산합니다.
+  acc += dt;
+  while (acc >= DT && !sim.over) {
+    acc -= DT;
+    const go = want && sim.cool <= DT;
+    want = false;
+    if (go) inputs.push(sim.tick);
+    sim.step(go);
+    for (const e of sim.events) react(e);
+    sim.events.length = 0;
   }
-  gifts = gifts.filter(g => !g.dead);
-
-  for (const h of houses) {
-    if (!h.fire && !h.done && !h.missed && h.cx < -20) {
-      h.missed = true;
-      say(150, chimneyTop(h) - 30, "그냥 지나쳤어요", "#ff9d9d");
-      loseLife();
-      if (state !== "play") return;
-    }
-  }
-  houses = houses.filter(h => h.x + h.w > -80);
+  sync();
+  if (sim.over) { acc = 0; gameOver(); }
 }
 
 /* ───────── 그리기 ───────── */
@@ -522,7 +520,7 @@ function drawHills() {
 }
 
 function drawHouse(h) {
-  const ey = eaveY(h), ry = ridgeY(h), top = chimneyTop(h), cw = CONFIG.chimneyWidth, mid = h.x + h.w / 2;
+  const ey = eaveY(h), ry = ridgeY(h), top = chimneyTop(h), cw = CONFIG.chimney, mid = h.x + h.w / 2;
   // 굴뚝
   ctx.fillStyle = h.fire ? "#6b3029" : "#9a5143";
   ctx.fillRect(h.cx - cw / 2 + 4, top, cw - 8, ey - top);
@@ -533,7 +531,7 @@ function drawHouse(h) {
   box(h.cx - cw / 2 - 2, top + 3, cw + 4, 11, 5); ctx.fill();
 
   // 벽, 지붕
-  ctx.fillStyle = h.color; ctx.fillRect(h.x, ey, h.w, H - ey);
+  ctx.fillStyle = WALLS[h.n % 5]; ctx.fillRect(h.x, ey, h.w, H - ey);
   ctx.fillStyle = "#e9f3f7";
   ctx.beginPath(); ctx.moveTo(h.x - 12, ey + 7); ctx.lineTo(mid, ry); ctx.lineTo(h.x + h.w + 12, ey + 7); ctx.closePath(); ctx.fill();
   ctx.fillStyle = "rgba(90,130,155,.3)";
@@ -549,7 +547,7 @@ function drawHouse(h) {
   if (h.fire) {
     ctx.fillStyle = "rgba(255,150,50,.2)"; circle(h.cx, top - 12, 38); ctx.fill();
     for (const [dx, s, c] of [[-13, 24, "#f0642d"], [13, 26, "#f0642d"], [0, 38, "#ff8a2b"], [0, 20, "#ffdc6e"]]) {
-      const f = s + Math.sin(time * 13 + h.seed + dx) * 5;
+      const f = s + Math.sin(time * 13 + h.n * 2.3 + dx) * 5;
       ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(h.cx + dx - 11, top + 2);
       ctx.quadraticCurveTo(h.cx + dx - 13, top - f * 0.5, h.cx + dx, top - f);
       ctx.quadraticCurveTo(h.cx + dx + 13, top - f * 0.5, h.cx + dx + 11, top + 2); ctx.fill();
@@ -636,9 +634,11 @@ function draw() {
   drawSky();
   ctx.save(); ctx.translate(0, -lift);
   drawHills();
+  ctx.save(); ctx.translate(sleighX() - speed * acc, 0);
   for (const h of houses) drawHouse(h);
+  ctx.restore();
   drawGround();
-  for (const g of gifts) drawGift(g.x, g.y, 11, g.color, g.rot);
+  for (const g of gifts) drawGift(g.x + g.vx * acc + sleighX(), g.y + g.vy * acc + H - 600, 11, GIFTS[g.n % 4], (g.vy - DROP_VY) / 600);
   drawSleigh();
   for (const b of bits) { ctx.globalAlpha = clamp(b.life * 2, 0, 1); ctx.fillStyle = b.color; circle(b.x, b.y, b.r); ctx.fill(); }
   ctx.restore();
@@ -699,9 +699,24 @@ function show(id) {
   for (const p of ["start", "pause", "over", "rank", "auth"]) $(p).hidden = p !== id;
   $("btnPause").style.visibility = state === "play" ? "visible" : "hidden";
 }
-function begin() {
-  initAudio(); reset(); state = "play"; show(null);
-  runId = api("/start", { mode }).then(r => r.run).catch(() => null);
+let starting = false;
+async function begin() {
+  if (starting) return;
+  starting = true;
+  initAudio();
+  const from = panel, buttons = document.querySelectorAll("#startForm .main, #btnAgain");
+  const names = [...buttons].map(b => b.textContent);
+  for (const b of buttons) { b.disabled = true; b.textContent = "준비하는 중…"; }
+  // 서버에서 이번 판의 번호를 받습니다. 연결이 안 되면 랭킹 없이 플레이합니다.
+  const run = await Promise.race([
+    api("/start", { mode }).catch(() => null), new Promise(done => setTimeout(done, 4000, null))
+  ]);
+  buttons.forEach((b, i) => { b.disabled = false; b.textContent = names[i]; });
+  starting = false;
+  if (panel !== from) return;
+  runId = run && run.run;
+  reset(run ? run.seed : Math.floor(Math.random() * 4294967296));
+  state = "play"; show(null);
 }
 function pause() { if (state === "play") { state = "pause"; show("pause"); } }
 function resume() { if (state === "pause") { initAudio(); state = "play"; show(null); } }
@@ -714,11 +729,11 @@ function gameOver() {
   $("finalInfo").textContent = `${MODES[mode].label} 모드, 선물 ${delivered}개, 최대 ${bestCombo}연속. 내 최고 점수 ${best[mode].toLocaleString()}점`;
   sound("over");
   show("over");
-  submitScore({ run: runId, mode, score, delivered });
+  submitScore({ run: runId, mode, score, inputs });
 }
 
 /* ───────── 랭킹 ───────── */
-let runId = Promise.resolve(null), lastResult = null;
+let runId = null, lastResult = null;
 async function api(path, body) {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 8000);
   const headers = token ? { Authorization: "Bearer " + token } : {};
@@ -740,11 +755,11 @@ async function submitScore(result) {
   };
   if (result.score <= 0) return put("점수를 얻으면 랭킹에 올릴 수 있습니다.");
   if (!user) return put("로그인하면 이 점수를 랭킹에 올릴 수 있습니다.", "로그인하고 랭킹에 올리기");
-  put("랭킹에 올리는 중입니다…");
-  const run = await result.run;
+  const run = result.run;
   if (!run) return put("인터넷이나 서버에 연결되지 않아 이번 점수는 랭킹에 올리지 못했습니다.");
+  put("랭킹에 올리는 중입니다…");
   try {
-    const { ranks } = await api("/score", { run, mode: result.mode, score: result.score, delivered: result.delivered });
+    const { ranks } = await api("/score", { run, mode: result.mode, inputs: result.inputs });
     result.sent = true;
     put(`내 순위: 오늘 ${ranks.day.rank}위, 이번 주 ${ranks.week.rank}위, 전체 ${ranks.all.rank}위`);
   } catch (e) {
@@ -882,7 +897,7 @@ async function drawRank() {
 /* ───────── 모드 선택과 처음 화면 ───────── */
 function setMode(m) {
   mode = m; CONFIG = MODES[m];
-  lives = CONFIG.lives; misses = 0;
+  if (state === "start") { lives = CONFIG.lives; misses = 0; }
   press("modes", m);
   $("modeInfo").textContent = CONFIG.info;
   save("santa-mode", m);
@@ -950,6 +965,7 @@ function frame(now) {
 }
 show("start");
 requestAnimationFrame(frame);
+})();
 </script>
 </body>
 </html>
